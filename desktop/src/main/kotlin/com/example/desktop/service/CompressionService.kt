@@ -11,7 +11,7 @@ import java.util.zip.ZipOutputStream
 enum class CompressMode(val label: String, val hint: String) {
     ARCHIVE("Un unico ZIP", "Tutti i file e le cartelle in un archivio"),
     ZIP_EACH("Uno ZIP per file", "Ogni file nel suo archivio, stessa struttura"),
-    SEPARATE("File ottimizzati", "Foto e PDF più leggeri, senza archivio")
+    SEPARATE("File ottimizzati", "Foto, PDF e audio più leggeri, senza archivio")
 }
 
 enum class ZipLevel(val label: String, val level: Int) {
@@ -34,12 +34,16 @@ data class CompressOptions(
     val optimizePdf: Boolean = true,
     val pdfPreset: PdfPreset = PdfPreset.BALANCED,
     val stripPdfMetadata: Boolean = false,
+    /** Re-encode MP3/M4A/WAV at [audioQuality]; kept only when clearly smaller. */
+    val compressAudio: Boolean = true,
+    val audioQuality: AudioQuality = AudioQuality.BALANCED,
     val outputName: String = ""
 )
 
 enum class Method(val label: String) {
     IMAGE("Foto ricompressa"),
     PDF("PDF ottimizzato"),
+    AUDIO("Audio ricompresso"),
     DEFLATE("Compresso"),
     STORED("Già compresso"),
     COPIED("Invariato")
@@ -142,7 +146,7 @@ class CompressionService(private val tempDir: File = File(System.getProperty("ja
     private fun writeEntry(zip: ZipOutputStream, item: Prepared, options: CompressOptions): FileOutcome {
         val ext = item.path.substringAfterLast('.', "").lowercase()
         val store = options.zipLevel == ZipLevel.STORE ||
-            (options.storeCompressed && (ext in Files.ALREADY_COMPRESSED || item.method == Method.IMAGE))
+            (options.storeCompressed && (ext in Files.ALREADY_COMPRESSED || item.method == Method.IMAGE || item.method == Method.AUDIO))
         // The level can change between entries: it applies from the next putNextEntry on.
         zip.setLevel(if (store) Deflater.NO_COMPRESSION else options.zipLevel.level)
         val entry = ZipEntry(item.path).apply { time = item.source.file.lastModified() }
@@ -150,7 +154,7 @@ class CompressionService(private val tempDir: File = File(System.getProperty("ja
         item.file.inputStream().use { it.copyToCancellable(zip) }
         zip.closeEntry()
         val method = when {
-            item.method == Method.IMAGE || item.method == Method.PDF -> item.method
+            item.method == Method.IMAGE || item.method == Method.PDF || item.method == Method.AUDIO -> item.method
             store -> Method.STORED
             else -> Method.DEFLATE
         }
@@ -197,6 +201,24 @@ class CompressionService(private val tempDir: File = File(System.getProperty("ja
             }
             if (improved && temp.length() in 1 until source.size) {
                 return Prepared(source, path, temp, Method.PDF, temp = true)
+            }
+            temp.delete()
+        }
+        if (options.compressAudio && ext in AudioCompressor.EXTENSIONS) {
+            val outExt = AudioCompressor.outputExtension(ext)
+            val temp = File.createTempFile("audio", ".$outExt", tempDir)
+            val done = try {
+                AudioCompressor.compress(source.file, options.audioQuality, temp)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                temp.delete()
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            // Below 95 %: re-encoding an already small file only loses quality.
+            if (done && temp.length() in 1 until source.size * 95 / 100) {
+                val newPath = if (outExt == ext) path else Files.replaceExtension(path, outExt)
+                return Prepared(source, newPath, temp, Method.AUDIO, temp = true)
             }
             temp.delete()
         }

@@ -26,5 +26,8 @@ data class ArchiveConfig(
     val pngToJpg: Boolean = false,
     /** Shrink the images inside PDFs; kept only when smaller. */
     val optimizePdf: Boolean = true,
-    val pdfLevel: PdfCompressionLevel = PdfCompressionLevel.MEDIUM
+    val pdfLevel: PdfCompressionLevel = PdfCompressionLevel.MEDIUM,
+    /** Re-encode MP3/M4A/AAC/WAV as AAC (.m4a) at [audioKbps]; kept only when clearly smaller. */
+    val compressAudio: Boolean = true,
+    val audioKbps: Int = 96
 )

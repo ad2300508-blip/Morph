@@ -22,6 +22,7 @@ import kotlin.coroutines.coroutineContext
 class ArchiveService(private val context: Context) {
 
     private val pdfTools by lazy { PdfToolsService(context) }
+    private val audio by lazy { AudioConverterService(context) }
 
     companion object {
         /** Formats that are already compressed: deflating them again wastes time for ~0 % gain. */
@@ -32,6 +33,9 @@ class ArchiveService(private val context: Context) {
             "mp4", "m4v", "mkv", "mov", "avi", "webm", "3gp",
             "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "apk"
         )
+
+        /** Audio re-encoded to AAC/M4A by "Ricomprimi l'audio". */
+        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "wav")
 
         /** "Originale" still caps decoding, so a 200 MP panorama can't exhaust memory. */
         private const val ORIGINAL_MAX_SIDE = 8192
@@ -96,7 +100,7 @@ class ArchiveService(private val context: Context) {
         }
     }
 
-    /** Optimised temp copy of a photo or PDF when that is smaller, otherwise the original. */
+    /** Optimised temp copy of a photo, PDF or audio file when that is smaller, otherwise the original. */
     private suspend fun prepare(item: ArchiveItem, config: ArchiveConfig): Prepared {
         val path = FileNames.sanitizePath(item.path, item.name)
         val ext = item.name.substringAfterLast('.', "").lowercase()
@@ -124,6 +128,25 @@ class ArchiveService(private val context: Context) {
             }
             if (replaced > 0 && temp.length() in 1 until item.sizeBytes.coerceAtLeast(1)) {
                 return Prepared(path, temp, optimized = true)
+            }
+            temp.delete()
+        }
+        val isAudio = ext in AUDIO_EXTENSIONS || item.mimeType in setOf("audio/mpeg", "audio/mp4", "audio/aac", "audio/x-wav", "audio/wav")
+        if (config.compressAudio && isAudio) {
+            val temp = File(context.cacheDir, "zip_audio_${System.nanoTime()}.m4a")
+            val done = try {
+                audio.compressToM4a(item.uri, item.name, config.audioKbps, temp)
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                temp.delete()
+                throw e
+            } catch (t: Throwable) {
+                false
+            }
+            // Below 95 %: re-encoding an already light file would only lose quality.
+            if (done && temp.length() in 1 until item.sizeBytes.coerceAtLeast(1) * 95 / 100) {
+                val newPath = if (ext == "m4a") path else FileNames.withExtension(path, "m4a")
+                return Prepared(newPath, temp, optimized = true)
             }
             temp.delete()
         }

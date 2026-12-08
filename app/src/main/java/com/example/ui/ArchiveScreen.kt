@@ -121,7 +121,7 @@ fun ArchiveScreen(
                     ConversionResultView(
                         title = "Il tuo ZIP è pronto",
                         subtitle = "${items.size} file compressi in un archivio" +
-                            if (optimized > 0) ", $optimized tra foto e PDF alleggeriti." else ".",
+                            if (optimized > 0) ", $optimized tra foto, PDF e audio alleggeriti." else ".",
                         outputUri = zipUri,
                         mimeType = "application/zip",
                         previewIcon = Icons.Default.Archive,
@@ -365,13 +365,33 @@ private fun CreateView(viewModel: ArchiveViewModel) {
                             )
                         }
                     }
+
+                    OptionSection(
+                        title = "Audio (MP3, M4A, WAV)",
+                        hint = if (config.compressAudio) AUDIO_KBPS_HINTS[AUDIO_KBPS.indexOf(config.audioKbps).coerceAtLeast(0)] else null
+                    ) {
+                        OptionRow(
+                            label = "Ricomprimi l'audio",
+                            description = "Diventa M4A (AAC) più leggero; tenuto solo se pesa meno",
+                            checked = config.compressAudio,
+                            onCheckedChange = { viewModel.updateConfig(config.copy(compressAudio = it)) }
+                        )
+                        RevealVertically(visible = config.compressAudio) {
+                            SegmentedControl(
+                                options = AUDIO_KBPS.map { "$it kbps" },
+                                selectedIndex = AUDIO_KBPS.indexOf(config.audioKbps).coerceAtLeast(0),
+                                onOptionSelected = { idx -> viewModel.updateConfig(config.copy(audioKbps = AUDIO_KBPS[idx])) },
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
                 }
             },
             actionBar = {
                 OmniActionBar(
                     summaryText = "${items.size} file · ${formatBytes(totalSize)}",
                     detailText = "Compressione ${compressionLevels[selectedCompressionIndex].lowercase()}" +
-                        if (config.optimizeImages || config.optimizePdf) " · foto e PDF alleggeriti" else "",
+                        if (config.optimizeImages || config.optimizePdf || config.compressAudio) " · file multimediali alleggeriti" else "",
                     primaryButtonLabel = if (isArchiving) "Comprimo…" else "Comprimi",
                     isEnabled = items.isNotEmpty() && !isArchiving,
                     disabledHelperText = if (items.isEmpty()) "Aggiungi almeno un file" else null,
@@ -599,5 +619,11 @@ private fun ArchiveFileRow(
     )
 }
 
+private val AUDIO_KBPS = listOf(64, 96, 128)
+private val AUDIO_KBPS_HINTS = listOf(
+    "Voce, lezioni, podcast: il file più leggero",
+    "Musica ascoltabile, circa un terzo di un MP3 a 320",
+    "Musica di buona qualità"
+)
 private val IMAGE_SIDES = listOf(0, 3840, 2560, 1920)
 private val IMAGE_SIDE_LABELS = listOf("Originale", "4K", "2560 px", "1920 px")
