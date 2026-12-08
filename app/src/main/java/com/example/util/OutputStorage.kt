@@ -136,6 +136,21 @@ object FileNames {
 
     fun baseName(name: String): String = name.substringBeforeLast('.', name).ifBlank { name }
 
+    /** Sanitises every folder of a relative archive path ("a/b/c.txt"); [fallback] when nothing is left. */
+    fun sanitizePath(raw: String, fallback: String): String {
+        val parts = raw.replace('\\', '/').split('/')
+            .filter { it.isNotBlank() && it != "." && it != ".." }
+            .map { sanitize(it, "file") }
+        return parts.joinToString("/").ifBlank { sanitize(fallback, "file") }
+    }
+
+    /** "dir/name.png" → "dir/name.jpg"; the dot of a folder name is never touched. */
+    fun withExtension(path: String, extension: String): String {
+        val slash = path.lastIndexOf('/')
+        val dot = path.lastIndexOf('.')
+        return if (dot > slash + 1) path.substring(0, dot + 1) + extension else "$path.$extension"
+    }
+
     /** Makes ZIP entry names unique: "a.txt", "a (2).txt", "a (3).txt"... */
     fun dedupe(names: List<String>): List<String> {
         val used = HashSet<String>()

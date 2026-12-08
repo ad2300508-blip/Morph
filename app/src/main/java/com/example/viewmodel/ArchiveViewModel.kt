@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.HistoryKind
@@ -63,6 +64,14 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
     private val _extracted = MutableStateFlow<List<ArchiveService.ExtractedFile>>(emptyList())
     val extracted: StateFlow<List<ArchiveService.ExtractedFile>> = _extracted.asStateFlow()
 
+    /** Photos and PDFs that were re-encoded smaller in the last archive. */
+    private val _lastOptimized = MutableStateFlow(0)
+    val lastOptimized: StateFlow<Int> = _lastOptimized.asStateFlow()
+
+    /** True while a picked folder is being listed. */
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
     private var job: Job? = null
 
     fun setMode(mode: ArchiveMode) {
@@ -83,6 +92,69 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
             // Picking the same file twice is almost always a mistake.
             _items.update { current -> current + newItems.filter { n -> current.none { it.uri == n.uri } } }
         }
+    }
+
+    /**
+     * Adds every file of a folder picked with OpenDocumentTree, recursively, keeping the
+     * structure as "Cartella/sub/file" inside the archive.
+     */
+    fun addFolder(treeUri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _scanning.value = true
+            try {
+                val found = withContext(Dispatchers.IO) { runCatching { listTree(app, treeUri) } }
+                found.onSuccess { newItems ->
+                    if (newItems.isEmpty()) _errorMessage.value = "La cartella è vuota"
+                    _items.update { current -> current + newItems.filter { n -> current.none { it.uri == n.uri } } }
+                }.onFailure { err ->
+                    _errorMessage.value = err.userMessage("Impossibile leggere la cartella")
+                }
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    private fun listTree(app: Application, treeUri: Uri): List<ArchiveItem> {
+        val resolver = app.contentResolver
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val result = mutableListOf<ArchiveItem>()
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+        val rootName = resolver.query(DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Cartella"
+        // Iterative walk: deep folders can't overflow the stack.
+        val pending = ArrayDeque(listOf(rootId to rootName))
+        while (pending.isNotEmpty()) {
+            val (docId, prefix) = pending.removeFirst()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            resolver.query(children, columns, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1) ?: continue
+                    if (name.startsWith(".")) continue
+                    val mime = cursor.getString(2).orEmpty()
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        pending.addLast(id to "$prefix/$name")
+                    } else {
+                        val size = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                        result += ArchiveItem(
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id),
+                            name = name,
+                            sizeBytes = size,
+                            mimeType = mime,
+                            path = "$prefix/$name"
+                        )
+                    }
+                }
+            }
+        }
+        return result.sortedBy { it.path.lowercase() }
     }
 
     fun removeItem(id: String) {
@@ -114,10 +186,11 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
                 archiveService.createZip(items, config) { current, total ->
                     _progress.value = Pair(current, total)
                     _progressLabel.value = items.getOrNull(current - 1)?.name.orEmpty()
-                }.onSuccess { (uri, size) ->
-                    _lastGeneratedUri.value = uri
-                    _lastGeneratedSize.value = size
-                    HistoryRepository.record(getApplication<Application>(), uri, "Archivio ZIP", HistoryKind.ZIP, "${config.zipFileName}.zip", size)
+                }.onSuccess { result ->
+                    _lastGeneratedUri.value = result.uri
+                    _lastGeneratedSize.value = result.zipBytes
+                    _lastOptimized.value = result.optimizedFiles
+                    HistoryRepository.record(getApplication<Application>(), result.uri, "Comprimi file", HistoryKind.ZIP, "${config.zipFileName}.zip", result.zipBytes)
                 }.onFailure { err ->
                     _errorMessage.value = err.userMessage("Creazione dello ZIP non riuscita")
                 }
