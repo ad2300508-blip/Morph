@@ -135,8 +135,8 @@ fun CompressScreen(state: CompressState, onBack: () -> Unit) {
         ToolHeader(tool.title, tool.description, tool.icon, tool.tint, onBack)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                val pickFiles = { state.add(scope, Pickers.pickFiles(window, "Scegli i file da comprimere", allowFolders = true)) }
-                val pickFolder = { Pickers.pickFolder(window, "Scegli una cartella da comprimere")?.let { state.add(scope, listOf(it)) }; Unit }
+                val pickFiles = { state.add(scope, Pickers.pickFiles(window, "Scegli i file da comprimere")) }
+                val pickFolder = { Pickers.pickFolders(window, "Scegli le cartelle da comprimere").takeIf { it.isNotEmpty() }?.let { state.add(scope, it) }; Unit }
                 if (state.sources.isEmpty()) {
                     DropZone(
                         title = if (state.scanning) "Lettura della cartella…" else "Trascina qui file e cartelle",
