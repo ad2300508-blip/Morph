@@ -317,9 +317,8 @@ fun ChoiceCard(title: String, hint: String, selected: Boolean, tint: Color, onCl
             Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (selected) tint else OmniTextMuted, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            AnimatedVisibility(selected, enter = fadeIn(tweenSpec(120)), exit = fadeOut(tweenSpec(120))) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
-            }
+            val dot by animateFloatAsState(if (selected) 1f else 0f, motionSpec(dampingRatio = 0.6f))
+            Box(Modifier.size(9.dp).graphicsLayer { scaleX = dot; scaleY = dot }.clip(CircleShape).background(tint))
         }
         Spacer(Modifier.width(12.dp))
         Column {
