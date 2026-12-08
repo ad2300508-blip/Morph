@@ -1,6 +1,8 @@
 package com.example.desktop
 
 import com.example.desktop.data.History
+import com.example.desktop.service.AudioCompressor
+import com.example.desktop.service.AudioQuality
 import com.example.desktop.service.CompressMode
 import com.example.desktop.service.CompressOptions
 import com.example.desktop.service.CompressionService
@@ -169,6 +171,54 @@ class CompressionServiceTest {
         assertTrue(File(target, "dentro/ok.txt").isFile)
         assertTrue(File(target, "fuori.txt").isFile)
         assertTrue(!File(root, "fuori.txt").exists())
+    }
+
+    /** 10 s stereo 44.1 kHz tone, ~1.7 MB of PCM. */
+    private fun wav(name: String): File {
+        val rate = 44_100f
+        val frames = 441_000
+        val pcm = ByteArray(frames * 4)
+        for (i in 0 until frames) {
+            val v = (Math.sin(2 * Math.PI * 440 * i / rate) * 12_000).toInt()
+            for (ch in 0 until 2) {
+                pcm[i * 4 + ch * 2] = (v and 0xFF).toByte()
+                pcm[i * 4 + ch * 2 + 1] = (v shr 8).toByte()
+            }
+        }
+        val format = javax.sound.sampled.AudioFormat(rate, 16, 2, true, false)
+        val stream = javax.sound.sampled.AudioInputStream(pcm.inputStream(), format, frames.toLong())
+        return File(root, name).also { javax.sound.sampled.AudioSystem.write(stream, javax.sound.sampled.AudioFileFormat.Type.WAVE, it) }
+    }
+
+    @Test
+    fun audioIsReencodedInTheSameFormat() = runBlocking {
+        org.junit.Assume.assumeTrue("FFmpeg non disponibile", AudioCompressor.available)
+        val source = wav("lezione.wav")
+        // Build a heavy 320 kbps MP3 to compress.
+        val mp3 = File(root, "brano.mp3")
+        val made = ProcessBuilder(AudioCompressor.arguments(AudioCompressor.executablePath()!!, source, mp3, "mp3", 320, withCover = false))
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor()
+        assertEquals(0, made)
+        val report = CompressionService(File(root, "tmp")).compress(
+            Files.collect(listOf(source, mp3)),
+            CompressOptions(mode = CompressMode.SEPARATE, audioQuality = AudioQuality.VOICE, outputName = "audio"),
+            out
+        ) {}
+        val byPath = report.items.associateBy { it.path }
+        assertEquals(Method.AUDIO, byPath.getValue("lezione.m4a").method)
+        assertEquals(Method.AUDIO, byPath.getValue("brano.mp3").method)
+        report.items.forEach { assertTrue(it.path, it.finalBytes < it.originalBytes) }
+        assertTrue(File(report.output, "brano.mp3").length() < mp3.length() / 3)
+    }
+
+    @Test
+    fun audioArgumentsKeepFormatAndCover() {
+        val a = AudioCompressor.arguments("ffmpeg", File("in.mp3"), File("out.mp3"), "mp3", 96, withCover = true)
+        assertTrue(a.containsAll(listOf("libmp3lame", "96k", "attached_pic")))
+        val b = AudioCompressor.arguments("ffmpeg", File("in.wav"), File("out.m4a"), "m4a", 64, withCover = false)
+        assertTrue(b.containsAll(listOf("aac", "64k", "-vn", "ipod")))
+        assertEquals("m4a", AudioCompressor.outputExtension("WAV"))
+        assertEquals("mp3", AudioCompressor.outputExtension("MP3"))
     }
 
     @Test

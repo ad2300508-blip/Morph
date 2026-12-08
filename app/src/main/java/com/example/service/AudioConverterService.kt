@@ -85,6 +85,21 @@ class AudioConverterService(private val context: Context) {
         }
     }
 
+    /**
+     * Used by "Comprimi file": decodes any audio Android supports and re-encodes it as AAC in an
+     * M4A container at [bitrateKbps] into [target]. Android has no MP3 encoder, so MP3 becomes M4A.
+     */
+    suspend fun compressToM4a(uri: Uri, name: String, bitrateKbps: Int, target: File) = withContext(Dispatchers.IO) {
+        val pcmFile = File(context.cacheDir, "pcm_${System.nanoTime()}.raw")
+        try {
+            val info = decodeToPcm(AudioConvertItem(uri = uri, name = name), forceMono = false, pcmFile = pcmFile) {}
+            if (pcmFile.length() == 0L) throw IllegalStateException("Nessun audio decodificato")
+            encodeAac(pcmFile, target, info, bitrateKbps * 1000, 1f) {}
+        } finally {
+            pcmFile.delete()
+        }
+    }
+
     private suspend fun decodeToPcm(
         item: AudioConvertItem,
         forceMono: Boolean,

@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.desktop.data.AppSettings
+import com.example.desktop.service.AudioCompressor
+import com.example.desktop.service.AudioQuality
 import com.example.desktop.service.CompressMode
 import com.example.desktop.service.CompressOptions
 import com.example.desktop.service.CompressReport
@@ -328,6 +331,20 @@ private fun CompressOptionsPanels(state: CompressState) {
         Segmented(PdfPreset.entries, o.pdfPreset, { it.label }, enabled = o.optimizePdf) { set { copy(pdfPreset = it) } }
         Text(o.pdfPreset.hint, color = OmniTextMuted, fontSize = 12.sp)
         SwitchRow("Rimuovi autore e metadati", o.stripPdfMetadata, enabled = o.optimizePdf) { set { copy(stripPdfMetadata = it) } }
+    }
+    Panel(title = "Audio (MP3, M4A, WAV)") {
+        // Finding FFmpeg extracts it on first use: never on the UI thread.
+        val ffmpegFound by produceState(initialValue = true) {
+            value = withContext(Dispatchers.IO) { AudioCompressor.available }
+        }
+        SwitchRow(
+            "Ricomprimi l'audio",
+            o.compressAudio,
+            hint = if (ffmpegFound) "MP3 resta MP3, M4A resta M4A; WAV diventa M4A. Tenuti solo se più leggeri"
+            else "FFmpeg non trovato: l'audio entra nello ZIP così com'è"
+        ) { set { copy(compressAudio = it) } }
+        Segmented(AudioQuality.entries, o.audioQuality, { it.label }, enabled = o.compressAudio) { set { copy(audioQuality = it) } }
+        Text(o.audioQuality.hint, color = OmniTextMuted, fontSize = 12.sp)
     }
     Panel(title = "Destinazione") {
         NameField(o.outputName, if (o.mode == CompressMode.ARCHIVE) "Automatico (.zip)" else "Automatico (cartella)") {

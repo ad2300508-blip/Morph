@@ -29,6 +29,11 @@ dependencies {
     runtimeOnly("org.lwjgl:lwjgl:$lwjgl:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-nfd:$lwjgl:natives-windows")
 
+    // FFmpeg (GPL build: it has the MP3 encoder) for audio compression; JavaCPP extracts ffmpeg.exe at runtime.
+    implementation("org.bytedeco:ffmpeg:7.1.1-1.5.12")
+    runtimeOnly("org.bytedeco:ffmpeg:7.1.1-1.5.12:windows-x86_64-gpl")
+    runtimeOnly("org.bytedeco:javacpp:1.5.12:windows-x86_64")
+
     testImplementation("junit:junit:4.13.2")
 }
 
