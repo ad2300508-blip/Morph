@@ -21,6 +21,14 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.apache.pdfbox:pdfbox:3.0.5")
 
+    // Native Windows file dialogs (IFileOpenDialog) via nativefiledialog-extended; JAWT gives the owner HWND.
+    val lwjgl = "3.4.1"
+    implementation("org.lwjgl:lwjgl:$lwjgl")
+    implementation("org.lwjgl:lwjgl-nfd:$lwjgl")
+    implementation("org.lwjgl:lwjgl-jawt:$lwjgl")
+    runtimeOnly("org.lwjgl:lwjgl:$lwjgl:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-nfd:$lwjgl:natives-windows")
+
     testImplementation("junit:junit:4.13.2")
 }
 
