@@ -387,14 +387,14 @@ enum class OmniTool(
         keywords = "registra registratore microfono voce lezione nota vocale audio"
     ),
     ZIP_ARCHIVE(
-        title = "Crea archivio ZIP",
-        subtitle = "File → ZIP",
-        description = "Comprimi file e documenti in un archivio ZIP.",
+        title = "Comprimi file",
+        subtitle = "Qualsiasi file → ZIP",
+        description = "File e cartelle di ogni formato in uno ZIP, con foto e PDF alleggeriti.",
         icon = Icons.Default.Archive,
         tint = TintZip,
         group = ToolGroup.MEDIA,
         screen = ToolScreen.ARCHIVE,
-        keywords = "zip archivio comprimi file",
+        keywords = "zip archivio comprimi file cartella riduci peso alleggerisci",
         accepts = listOf("")
     ),
     EXTRACT_ZIP(
@@ -416,7 +416,7 @@ enum class OmniTool(
 /** The tool that produced a history entry (entries store the tool title or an older label). */
 fun toolForHistoryLabel(label: String): OmniTool? = OmniTool.entries.firstOrNull { it.title == label } ?: when (label) {
     "Organizza PDF" -> OmniTool.ORGANIZE_PDF
-    "Archivio ZIP" -> OmniTool.ZIP_ARCHIVE
+    "Archivio ZIP", "Crea archivio ZIP" -> OmniTool.ZIP_ARCHIVE
     "Filigrana PDF", "Numera pagine" -> OmniTool.STAMP_PDF
     "Sblocca PDF" -> OmniTool.SECURE_PDF
     else -> null

@@ -41,6 +41,16 @@ class UtilsUnitTest {
     }
 
     @Test
+    fun archivePathsKeepFoldersButNotTraversal() {
+        assertEquals("Appunti/Fisica/moto.pdf", FileNames.sanitizePath("Appunti/Fisica/moto.pdf", "x"))
+        assertEquals("a/b.txt", FileNames.sanitizePath("../a/./b.txt", "x"))
+        assertEquals("Cartella/file_1.txt", FileNames.sanitizePath("Cartella\\file:1.txt", "x"))
+        assertEquals("nome.txt", FileNames.sanitizePath("//", "nome.txt"))
+        assertEquals("v1.2/foto.jpg", FileNames.withExtension("v1.2/foto.png", "jpg"))
+        assertEquals("v1.2/scansione.jpg", FileNames.withExtension("v1.2/scansione", "jpg"))
+    }
+
+    @Test
     fun fileNamesAreSanitizedButKeepAccents() {
         assertEquals("Storia dell'arte_ cap. 1", FileNames.sanitize("Storia dell'arte: cap. 1", "x"))
         assertEquals("Perché_sì", FileNames.sanitize("Perché/sì", "x"))

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Share
@@ -36,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -61,8 +63,10 @@ import com.example.ui.components.FileListHeader
 import com.example.ui.components.MorphTextField
 import com.example.ui.components.OmniActionBar
 import com.example.ui.components.OmniProgressBanner
+import com.example.service.PdfCompressionLevel
 import com.example.ui.components.OmniSlider
 import com.example.ui.components.OmniToast
+import com.example.ui.components.OptionRow
 import com.example.ui.components.OptionSection
 import com.example.ui.components.RevealVertically
 import com.example.ui.components.SegmentedControl
@@ -112,10 +116,12 @@ fun ArchiveScreen(
                 val zipUri = lastGeneratedUri
                 val items by viewModel.items.collectAsState()
                 val size by viewModel.lastGeneratedSize.collectAsState()
+                val optimized by viewModel.lastOptimized.collectAsState()
                 if (zipUri != null) {
                     ConversionResultView(
                         title = "Il tuo ZIP è pronto",
-                        subtitle = "${items.size} file compressi in un archivio.",
+                        subtitle = "${items.size} file compressi in un archivio" +
+                            if (optimized > 0) ", $optimized tra foto e PDF alleggeriti." else ".",
                         outputUri = zipUri,
                         mimeType = "application/zip",
                         previewIcon = Icons.Default.Archive,
@@ -159,6 +165,12 @@ private fun CreateView(viewModel: ArchiveViewModel) {
     ) { uris ->
         if (uris.isNotEmpty()) viewModel.addFiles(uris)
     }
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) viewModel.addFolder(uri)
+    }
+    val scanning by viewModel.scanning.collectAsState()
 
     val compressionLevels = listOf("Nessuna", "Veloce", "Bilanciata", "Massima")
     val compressionValues = listOf(0, 1, 6, 9)
@@ -196,8 +208,8 @@ private fun CreateView(viewModel: ArchiveViewModel) {
         }
 
         ToolLayout(
-            title = "Archivio ZIP",
-            description = "Comprimi documenti e immagini in un archivio",
+            title = "Comprimi file",
+            description = "Qualsiasi file e cartella in uno ZIP più leggero",
             isEmpty = items.isEmpty(),
             phoneTabTitles = listOf("File · ${items.size}", "Opzioni"),
             emptyDropzone = {
@@ -207,13 +219,16 @@ private fun CreateView(viewModel: ArchiveViewModel) {
                     Dropzone(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Default.Archive,
-                        headline = "Aggiungi i tuoi file",
-                        helpText = "Scegli i file da comprimere in un archivio ZIP",
-                        supportedFormats = "Tutti i tipi di file",
+                        headline = if (scanning) "Leggo la cartella…" else "Aggiungi file o cartelle",
+                        helpText = "Documenti, foto, PDF, video… anche tanti insieme",
+                        supportedFormats = "Qualsiasi formato, anche intere cartelle",
                         actionLabel = "Scegli file",
                         tintColor = TintZip,
                         onAction = { pickerLauncher.launch("*/*") },
-                        testTag = "archive_add_button"
+                        testTag = "archive_add_button",
+                        secondaryIcon = Icons.Default.CreateNewFolder,
+                        secondaryLabel = "Scegli cartella",
+                        onSecondaryAction = { folderLauncher.launch(null) }
                     )
                 }
             },
@@ -223,7 +238,12 @@ private fun CreateView(viewModel: ArchiveViewModel) {
                         title = "${items.size} file · ${formatBytes(totalSize)}",
                         onAdd = { pickerLauncher.launch("*/*") },
                         onClear = { viewModel.clearAll() },
-                        addIcon = Icons.Default.UploadFile
+                        addIcon = Icons.Default.UploadFile,
+                        extra = {
+                            IconButton(onClick = { folderLauncher.launch(null) }, enabled = !scanning) {
+                                Icon(Icons.Default.CreateNewFolder, contentDescription = "Aggiungi cartella", tint = TintZip)
+                            }
+                        }
                     )
 
                     LazyColumn(
@@ -289,13 +309,70 @@ private fun CreateView(viewModel: ArchiveViewModel) {
                         steps = 8,
                         valueFormatter = { "Livello ${it.toInt()}" }
                     )
+
+                    OptionRow(
+                        label = "Salta i formati già compressi",
+                        description = "JPG, MP4, DOCX, ZIP… entrano così come sono: molto più veloce",
+                        checked = config.storeCompressed,
+                        onCheckedChange = { viewModel.updateConfig(config.copy(storeCompressed = it)) },
+                        enabled = config.compressionLevel > 0
+                    )
+
+                    OptionSection(title = "Foto (JPG, BMP, PNG)") {
+                        OptionRow(
+                            label = "Ricomprimi le foto",
+                            description = "Tenute solo se diventano più leggere",
+                            checked = config.optimizeImages,
+                            onCheckedChange = { viewModel.updateConfig(config.copy(optimizeImages = it)) }
+                        )
+                        RevealVertically(visible = config.optimizeImages) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                OmniSlider(
+                                    label = "Qualità JPG",
+                                    value = config.imageQuality.toFloat(),
+                                    onValueChange = { viewModel.updateConfig(config.copy(imageQuality = it.toInt())) },
+                                    valueRange = 30f..95f,
+                                    valueFormatter = { "${it.toInt()}%" }
+                                )
+                                SegmentedControl(
+                                    options = IMAGE_SIDE_LABELS,
+                                    selectedIndex = IMAGE_SIDES.indexOf(config.imageMaxSide).coerceAtLeast(0),
+                                    onOptionSelected = { idx -> viewModel.updateConfig(config.copy(imageMaxSide = IMAGE_SIDES[idx])) }
+                                )
+                                OptionRow(
+                                    label = "PNG senza trasparenza in JPG",
+                                    description = "Screenshot e scansioni pesano molto meno",
+                                    checked = config.pngToJpg,
+                                    onCheckedChange = { viewModel.updateConfig(config.copy(pngToJpg = it)) }
+                                )
+                            }
+                        }
+                    }
+
+                    OptionSection(title = "PDF", hint = if (config.optimizePdf) config.pdfLevel.description else null) {
+                        OptionRow(
+                            label = "Alleggerisci i PDF",
+                            description = "Riduce le immagini interne, il testo resta nitido",
+                            checked = config.optimizePdf,
+                            onCheckedChange = { viewModel.updateConfig(config.copy(optimizePdf = it)) }
+                        )
+                        RevealVertically(visible = config.optimizePdf) {
+                            SegmentedControl(
+                                options = PdfCompressionLevel.entries.map { it.label },
+                                selectedIndex = config.pdfLevel.ordinal,
+                                onOptionSelected = { idx -> viewModel.updateConfig(config.copy(pdfLevel = PdfCompressionLevel.entries[idx])) },
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
                 }
             },
             actionBar = {
                 OmniActionBar(
                     summaryText = "${items.size} file · ${formatBytes(totalSize)}",
-                    detailText = "Compressione ${compressionLevels[selectedCompressionIndex].lowercase()}",
-                    primaryButtonLabel = if (isArchiving) "Creo lo ZIP…" else "Crea ZIP",
+                    detailText = "Compressione ${compressionLevels[selectedCompressionIndex].lowercase()}" +
+                        if (config.optimizeImages || config.optimizePdf) " · foto e PDF alleggeriti" else "",
+                    primaryButtonLabel = if (isArchiving) "Comprimo…" else "Comprimi",
                     isEnabled = items.isNotEmpty() && !isArchiving,
                     disabledHelperText = if (items.isEmpty()) "Aggiungi almeno un file" else null,
                     onPrimaryAction = { viewModel.createArchive() },
@@ -513,7 +590,7 @@ private fun ArchiveFileRow(
 ) {
     val kind = kindForFileName(item.name)
     FileCard(
-        name = item.name,
+        name = item.path,
         details = formatBytes(item.sizeBytes),
         icon = if (kind == com.example.data.HistoryKind.OTHER) Icons.Default.Description else kind.icon(),
         iconTint = if (kind == com.example.data.HistoryKind.OTHER) TintZip else kind.tint(),
@@ -521,3 +598,6 @@ private fun ArchiveFileRow(
         modifier = modifier
     )
 }
+
+private val IMAGE_SIDES = listOf(0, 3840, 2560, 1920)
+private val IMAGE_SIDE_LABELS = listOf("Originale", "4K", "2560 px", "1920 px")

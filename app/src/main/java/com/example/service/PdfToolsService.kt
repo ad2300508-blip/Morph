@@ -162,6 +162,27 @@ class PdfToolsService(private val context: Context) {
         }
     }
 
+    /**
+     * Same image recompression as [compress], written to [target] for "Comprimi file" (PDFs inside
+     * an archive). Returns how many images were replaced; 0 means [target] was not written.
+     */
+    suspend fun compressToFile(uri: Uri, level: PdfCompressionLevel, target: File): Int = withContext(Dispatchers.IO) {
+        PDFBoxResourceLoader.init(context)
+        loadDocument(uri).use { doc ->
+            // Encrypted files would have to lose their protection: leave them untouched.
+            if (doc.isEncrypted) return@withContext 0
+            val replacements = IdentityHashMap<COSBase, PDImageXObject>()
+            val visitedForms = HashSet<COSBase>()
+            var replaced = 0
+            for (page in doc.pages) {
+                coroutineContext.ensureActive()
+                replaced += compressResources(doc, page.resources, level, false, replacements, visitedForms)
+            }
+            if (replaced > 0) target.outputStream().buffered().use { doc.save(it) }
+            replaced
+        }
+    }
+
     private suspend fun compressResources(
         doc: PDDocument,
         resources: PDResources?,
